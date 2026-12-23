@@ -1,89 +1,270 @@
-// Abysses • veka run abysses.vk --size 1280x720
-// Un clic avance d'une variation. Après la huitième, retour à l'original.
+// veka run abysses.vk --size 1280x800
+// Les deux sorties partagent les mêmes points, épaisseurs et dégradés.
+func compose(seed, bend, frequency, tilt, count, diffusion, light, palette) {
+    let phase = Float(seed)*2.39996
+    // Altitudes tous les 80 points, dans le repère du papier peint.
+    let ridge = [455,453,442,422,393,355,307,267,243,229,215,191,142,83,34,-3,-34]
+    let fold = [360,388,404,405,387,352,307,267,243,229,230,238,235,203,137,79,51]
+    let edge = [612,576,555,548,547,543,527,495,445,394,355,329,311,294,266,226,189]
+    let upper = [282,280,279,270,246,214,178,142,115,101,96,96,72,8,-63,-110,-140]
+    let deep = [822,766,720,683,661,654,656,655,640,609,573,539,513,496,492,498,495]
+    // Profil, rayon de diffusion, énergie le long de la crête, palette,
+    // intensité du trait central. Les nappes larges passent en premier.
+    let layers = [
+        [[620,565,520,480,439,401,369,320,278,241,207,172,140,109,77,43,12],260,[0.59,0.48,0.28,0.52,0.24,0.22,0.31,0.4,0.39],0,0],
+        [[172,105,14,-67,-110,-130,-160,-180,-220,-220,-220,-220,-220,-220,-220,-220,-220],83,[0.09,0.04,0,0,0,0,0,0,0],0,0],
+        [[400,385,357,316,262,200,133,61,-8,-65,-100,-150,-200,-200,-200,-200,-200],98,[0,0,0.06,0.26,0.09,0,0,0,0],0,0],
+        [[297,309,326,333,319,263,187,140,119,100,105,115,113,62,-7,-60,-120],28,[0.13,0.02,0,0.06,0,0.04,0.28,0.18,0],1,0.03],
+        [[201,196,211,227,230,213,181,142,115,101,96,96,72,8,-63,-110,-140],13,[0.04,0.07,0.11,0.04,0.02,0,0,0,0],1,0.032],
+        [upper,110,[0.08,0.39,0.18,0.07,0.06,0.02,0.24,0.19,0],1,0.18],
+        [[600,566,541,515,492,476,482,472,439,394,355,329,311,294,266,226,189],144,[0.07,0.07,0.12,0.38,0.16,0.05,0.07,0.08,0.17],0,0],
+        [[910,876,834,798,760,727,690,646,598,540,482,426,396,380,372,363,345],97,[0,0,0,0,0.06,0.27,0.18,0.14,0.42],0,0.09],
+        [[990,970,940,920,890,870,850,830,797,760,714,651,581,533,523,541,576],128,[0,0,0,0,0.08,0.18,0.39,0.16,0.12],0,0],
+        [[900,864,829,799,758,718,687,663,640,609,573,539,513,496,484,488,495],34,[0,0,0,0.06,0.02,0,0.09,0.49,0.11],1,0.08],
+        [deep,115,[0.15,0.19,0.43,0.14,0.14,0.09,0.14,0.51,0.21],1,0.29],
+        [[612,587,550,511,456,390,310,259,227,207,194,182,142,83,34,-3,-34],68,[0.49,0.55,0.43,0.62,0.17,0.13,0.24,0.27,0.15],1,0.07],
+        [edge,107,[0.95,0.72,0.27,0.61,0.39,0.05,0.06,0.13,0.22],2,0.63],
+        [fold,122,[0,0.03,0.51,0.06,0.03,0.21,0.54,0.29,0.97],3,0.33],
+        [ridge,98,[0.04,0.17,0.15,0.59,0.45,0.89,0.69,0.37,0.11],3,0.86]
+    ]
+    let palettes = [
+        [[0,83,166],[0,95,170],[0,85,155],[0,105,182],[0,77,164],[0,74,164],[0,92,155],[0,105,182],[0,97,208]],
+        [[0,106,210],[0,134,255],[0,138,255],[0,91,251],[0,82,220],[0,88,225],[0,111,250],[0,158,255],[0,93,255]],
+        [[0,246,234],[0,221,255],[0,176,251],[0,189,255],[0,152,255],[0,108,197],[0,151,179],[0,181,219],[0,167,240]],
+        [[0,150,219],[0,178,242],[0,205,206],[0,157,255],[0,192,252],[0,249,230],[0,231,213],[0,205,223],[0,249,224]]
+    ]
+    let fan = [140,115,78,41,12,-16,-56,-92,-116,-112,-88,-64,-45,-55,-76,-102,-116]
+    layers.flatMap { layer in
+        let strands = layer[3] == 2 ? Int(count) : 0
+        let colors = palettes[layer[3]]
+        let energy = layer[2]
+        let radius = layer[1]*diffusion/100.0
+        let core = layer[4]
+        (0...strands).map { strand in
+            let f = Float(strand)
+            let v = f/max(1.0,count)
+            let ys = (0...16).map { i in
+                let spread = v*v + 0.045*v*sin(Float(i)*0.81 + f*0.41)
+                Float(layer[0][i]) + spread*fan[i]
+            }
+            // Interpolation de Catmull-Rom et déformation continue du champ.
+            let points = (0...160).map { j in
+                let x = Float(j)*8.0
+                let k = min(15,Int(x/80.0))
+                let t = x/80.0 - Float(k)
+                let a = ys[max(0,k-1)]
+                let b = ys[k]
+                let c = ys[k+1]
+                let d = ys[min(16,k+2)]
+                let y = b + 0.5*t*(c-a + t*(2*a-5*b+4*c-d + t*(3*b-3*c+d-a)))
+                let z = x*frequency/100.0
+                let wave = sin(phase+z*0.006+y*0.003) + 0.44*cos(2*phase-z*0.011+y*0.004)
+                let drift = seed == 0 ? 0.0 : 26*sin(phase + y*0.008 + x*0.002)
+                let height = y + drift + bend*wave + tilt*(x-640)/640.0
+                [x, height]
+            }
+            let start = strand == 0 ? 0 : 32
+            let strokes = (start...32).map { n in
+                let u = (32.0-Float(n))/32.0
+                let width = strand > 0 ? 1.2 + 0.45*cos(f*3.4) : n == 32 ? 1.55 : 2.2 + 2*radius*u*u*u
+                let halo = core == 0 ? 0.055*u : (0.009 + 0.096*(1-u))*1.04
+                let gain = strand > 0 ? 0.068 + 0.036*sin(f*1.72) : n == 32 ? core : halo
+                let white = strand > 0 ? 0.12 : n == 32 ? core*0.66 : 0.0
+                let stops = (0...8).map { m in
+                    let g = colors[m][1]/255.0
+                    let b = colors[m][2]/255.0
+                    let tint = palette == 1 ? [b,0.22*b+0.38*g,g] : palette == 2 ? [0.09*g,b,0.84*g] : palette == 3 ? [b,0.78*g,0.18*b] : [0.0,g,b]
+                    let weight = strand == 0 ? energy[m] : (m < 4 ? 0.42 : 0.88)
+                    let alpha = min(1.0,gain*weight*light/100.0)
+                    [white+(1-white)*tint[0], white+(1-white)*tint[1], white+(1-white)*tint[2], alpha]
+                }
+                [width,stops]
+            }
+            [points,strokes]
+        }
+    }
+}
+
+// String(tableau) sépare les éléments par ", ". Les balises ne contiennent
+// ni crochets ni virgules suivies d'espaces. Les coordonnées restent séparées.
+func markup(parts) {
+    String(parts).replacing("[", with: "").replacing("]", with: "").replacing(", ", with: "")
+}
+
+func svg(scene, paper, pixels) {
+    let groups = (0..<scene.count).map { i in
+        let curve = scene[i]
+        let coords = curve[0].map { p in
+            format("%.2f %.2f ",p[0],p[1])
+        }
+        let points = markup(coords)
+        let passes = curve[1]
+        let lines = (0..<passes.count).map { j in
+            let pass = passes[j]
+            let stops = (0...8).map { m in
+                let s = pass[1][m]
+                format("<stop offset='%.3f' stop-color='rgb(%d,%d,%d)' stop-opacity='%.5f'/>",Float(m)/8.0,Int(round(255*s[0])),Int(round(255*s[1])),Int(round(255*s[2])),s[3])
+            }
+            let gradient = markup(stops)
+            let width = pass[0]
+            "<linearGradient id='g\(i)_\(j)' gradientUnits='userSpaceOnUse' x1='0' x2='1280'>\(gradient)</linearGradient><use xlink:href='#p\(i)' stroke='url(#g\(i)_\(j))' stroke-width='\(width)'/>"
+        }
+        let paint = markup(lines)
+        "<defs><polyline id='p\(i)' points='\(points)'/></defs>\(paint)"
+    }
+    let body = markup(groups)
+    let height = Int(pixels*9/16)
+    "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='\(pixels)' height='\(height)' viewBox='0 0 1280 720' color-interpolation='linearRGB'><rect width='1280' height='720' fill='\(paper)'/><g fill='none' stroke-linecap='round' stroke-linejoin='round'>\(body)</g></svg>"
+}
+
 view Abysses {
     @State var seed = 0
+    @State var bend = 0.0
+    @State var frequency = 100.0
+    @State var tilt = 0.0
+    @State var count = 28.0
+    @State var diffusion = 100.0
+    @State var light = 100.0
+    @State var palette = 0
+    @State var pixels = 3840
+    @State var saving = false
+    @State var saved = ""
+    @State var clean = false
 
-    Canvas { ctx, size in
-        let sx = size.width / 1280.0
-        let sy = size.height / 720.0
-        let phase = Float(seed) * 2.39996
-        // Altitudes tous les 80 points, dans le repère du papier peint.
-        let ridge = [455,453,442,422,393,355,307,267,243,229,215,191,142,83,34,-3,-34]
-        let fold = [360,388,404,405,387,352,307,267,243,229,230,238,235,203,137,79,51]
-        let edge = [612,576,555,548,547,543,527,495,445,394,355,329,311,294,266,226,189]
-        let upper = [282,280,279,270,246,214,178,142,115,101,96,96,72,8,-63,-110,-140]
-        let deep = [822,766,720,683,661,654,656,655,640,609,573,539,513,496,492,498,495]
-        // Profil, rayon de diffusion, énergie le long de la crête, palette,
-        // intensité du trait central. Les nappes larges passent en premier.
-        let layers = [
-            [[620,565,520,480,439,401,369,320,278,241,207,172,140,109,77,43,12],260,[0.59,0.48,0.28,0.52,0.24,0.22,0.31,0.4,0.39],0,0],
-            [[172,105,14,-67,-110,-130,-160,-180,-220,-220,-220,-220,-220,-220,-220,-220,-220],83,[0.09,0.04,0,0,0,0,0,0,0],0,0],
-            [[400,385,357,316,262,200,133,61,-8,-65,-100,-150,-200,-200,-200,-200,-200],98,[0,0,0.06,0.26,0.09,0,0,0,0],0,0],
-            [[297,309,326,333,319,263,187,140,119,100,105,115,113,62,-7,-60,-120],28,[0.13,0.02,0,0.06,0,0.04,0.28,0.18,0],1,0.03],
-            [[201,196,211,227,230,213,181,142,115,101,96,96,72,8,-63,-110,-140],13,[0.04,0.07,0.11,0.04,0.02,0,0,0,0],1,0.032],
-            [upper,110,[0.08,0.39,0.18,0.07,0.06,0.02,0.24,0.19,0],1,0.18],
-            [[600,566,541,515,492,476,482,472,439,394,355,329,311,294,266,226,189],144,[0.07,0.07,0.12,0.38,0.16,0.05,0.07,0.08,0.17],0,0],
-            [[910,876,834,798,760,727,690,646,598,540,482,426,396,380,372,363,345],97,[0,0,0,0,0.06,0.27,0.18,0.14,0.42],0,0.09],
-            [[990,970,940,920,890,870,850,830,797,760,714,651,581,533,523,541,576],128,[0,0,0,0,0.08,0.18,0.39,0.16,0.12],0,0],
-            [[900,864,829,799,758,718,687,663,640,609,573,539,513,496,484,488,495],34,[0,0,0,0.06,0.02,0,0.09,0.49,0.11],1,0.08],
-            [deep,115,[0.15,0.19,0.43,0.14,0.14,0.09,0.14,0.51,0.21],1,0.29],
-            [[612,587,550,511,456,390,310,259,227,207,194,182,142,83,34,-3,-34],68,[0.49,0.55,0.43,0.62,0.17,0.13,0.24,0.27,0.15],1,0.07],
-            [edge,107,[0.95,0.72,0.27,0.61,0.39,0.05,0.06,0.13,0.22],2,0.63],
-            [fold,122,[0,0.03,0.51,0.06,0.03,0.21,0.54,0.29,0.97],3,0.33],
-            [ridge,98,[0.04,0.17,0.15,0.59,0.45,0.89,0.69,0.37,0.11],3,0.86]
-        ]
-        let palettes = [
-            [[0,83,166],[0,95,170],[0,85,155],[0,105,182],[0,77,164],[0,74,164],[0,92,155],[0,105,182],[0,97,208]],
-            [[0,106,210],[0,134,255],[0,138,255],[0,91,251],[0,82,220],[0,88,225],[0,111,250],[0,158,255],[0,93,255]],
-            [[0,246,234],[0,221,255],[0,176,251],[0,189,255],[0,152,255],[0,108,197],[0,151,179],[0,181,219],[0,167,240]],
-            [[0,150,219],[0,178,242],[0,205,206],[0,157,255],[0,192,252],[0,249,230],[0,231,213],[0,205,223],[0,249,224]]
-        ]
-        ForEach(layers) { layer in
-            // Le faisceau inférieur se retourne et s'évente vers la droite.
-            let fan = [140,115,78,41,12,-16,-56,-92,-116,-112,-88,-64,-45,-55,-76,-102,-116]
-            let strands = layer[3] == 2 ? 28 : 0
-            ForEach(0...strands) { strand in
-                let f = Float(strand)
-                let ys = (0...16).map { i in
-                    let v = f/28.0
-                    let spread = v*v + 0.045*v*sin(Float(i)*0.81 + f*0.41)
-                    Float(layer[0][i]) + spread*fan[i]
-                }
-                let radius = layer[1]
-                let energy = layer[2]
-                let colors = palettes[layer[3]]
-                let core = layer[4]
-                // Spline cubique de Catmull-Rom. La même déformation traverse toutes les couches.
-                let points = (0...160).map { j in
-                    let x = Float(j) * 8.0
-                    let k = min(15, Int(x / 80.0))
-                    let t = x / 80.0 - Float(k)
-                    let a = Float(ys[max(0,k-1)])
-                    let b = Float(ys[k])
-                    let c = Float(ys[k+1])
-                    let d = Float(ys[min(16,k+2)])
-                    let y = b + 0.5*t*(c-a + t*(2*a-5*b+4*c-d + t*(3*b-3*c+d-a)))
-                    let dy = seed == 0 ? 0.0 : 43*sin(phase+x*0.006+y*0.003) + 19*cos(2*phase-x*0.011+y*0.004)
-                    [x*sx, (y+dy)*sy]
-                }
-                let path = Path.polyline(points)
-                // Superposition progressive des halos, puis liseré blanc-cyan.
-                let start = strand == 0 ? 0 : 32
-                ForEach(start...32) { n in
-                    let u = (32.0-Float(n))/32.0
-                    let width = strand > 0 ? 1.2 + 0.45*cos(f*3.4) : n == 32 ? 1.55 : 2.2 + 2*radius*u*u*u
-                    let halo = core == 0 ? 0.055*u : (0.009 + 0.096*(1-u))*1.04
-                    let gain = strand > 0 ? 0.068 + 0.036*sin(f*1.72) : n == 32 ? core : halo
-                    let stops = (0...8).map { m in
-                        let rgb = colors[m]
-                        let white = strand > 0 ? 0.12 : n == 32 ? core*0.66 : 0.0
-                        rgba(white, rgb[1]/255.0 + white*(1-rgb[1]/255.0), rgb[2]/255.0 + white*(1-rgb[2]/255.0), gain*(strand == 0 ? energy[m] : (m < 4 ? 0.42 : 0.88)))
+    let artwork = compose(seed,bend,frequency,tilt,count,diffusion,light,palette)
+    let papers = ["#02112B","#180B2A","#031B1C","#200C17"]
+    let ink = [#02112B,#180B2A,#031B1C,#200C17]
+    let names = ["Abysses","Orchidée","Lagon","Braise"]
+    let title = names[palette]
+    VStack(spacing: 0) {
+        HStack(spacing: 14) {
+            Image(systemName: "waveform")
+                .foregroundColor(#179FCB)
+            Text("Abysses").font(.title)
+            Spacer()
+            Button(clean ? "Réglages" : "Agrandir") { clean = !clean }
+            Button("Exporter en SVG") { saving = true }
+                .buttonStyle(.prominent)
+        }
+        .padding(16)
+        Divider()
+        HStack(spacing: 0) {
+            VStack(spacing: 0) {
+                GeometryReader { area in
+                    let w = min(area.size.width,area.size.height*16.0/9.0)
+                    let h = w*9.0/16.0
+                    Canvas { ctx, size in
+                        ctx.clip(x: 0, y: 0, width: size.width, height: size.height)
+                        ctx.scale(x: size.width/1280.0, y: size.height/720.0)
+                        ForEach(artwork) { curve in
+                            let path = Path.polyline(curve[0])
+                            ForEach(curve[1]) { pass in
+                                let colors = pass[1].map { s in
+                                    rgba(s[0],s[1],s[2],s[3])
+                                }
+                                ctx.stroke(path, LinearGradient(colors, from: .leading, to: .trailing), lineWidth: pass[0], lineJoin: .round, lineCap: .round)
+                            }
+                        }
                     }
-                    ctx.stroke(path, LinearGradient(stops, from: .leading, to: .trailing), lineWidth: width*sy, lineJoin: .round)
+                    .frame(width: w, height: h)
+                    .background(ink[palette])
+                    .offset(x: (area.size.width-w)/2, y: (area.size.height-h)/2)
                 }
+                .padding(20)
+                HStack(spacing: 10) {
+                    Text("\(title)   /   Graine \(seed)").foregroundColor(#D4E3FA)
+                    Spacer()
+                    Text("16:9").foregroundColor(#9AADC5)
+                }
+                .padding(16)
+            }
+            .background(#080E19)
+            if !clean {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Composition").font(.headline)
+                            Spacer()
+                            Button("Original") {
+                                seed = 0
+                                bend = 0.0
+                                frequency = 100.0
+                                tilt = 0.0
+                                count = 28.0
+                                diffusion = 100.0
+                                light = 100.0
+                                palette = 0
+                            }
+                        }
+                        Stepper("Graine  \(seed)", value: $seed, in: 0...9999)
+                        Button("Nouvelle variation") {
+                            seed = (seed + 1) % 10000
+                        }
+                        Divider()
+                        HStack {
+                            Text("Amplitude")
+                            Spacer()
+                            Text("\(Int(bend))").foregroundColor(.Gray)
+                        }
+                        Slider(value: $bend, in: 0...140, step: 1)
+                        HStack {
+                            Text("Fréquence")
+                            Spacer()
+                            Text("\(Int(frequency)) %").foregroundColor(.Gray)
+                        }
+                        Slider(value: $frequency, in: 25...300, step: 1)
+                        HStack {
+                            Text("Inclinaison")
+                            Spacer()
+                            Text("\(Int(tilt))").foregroundColor(.Gray)
+                        }
+                        Slider(value: $tilt, in: -160...160, step: 1)
+                        HStack {
+                            Text("Filaments")
+                            Spacer()
+                            Text("\(Int(count))").foregroundColor(.Gray)
+                        }
+                        Slider(value: $count, in: 0...64, step: 1)
+                        Divider()
+                        Text("Lumière").font(.headline)
+                        Picker("Palette", selection: $palette) {
+                            Text("Abysses").tag(0)
+                            Text("Orchidée").tag(1)
+                            Text("Lagon").tag(2)
+                            Text("Braise").tag(3)
+                        }
+                        .pickerStyle(.menu)
+                        HStack {
+                            Text("Diffusion")
+                            Spacer()
+                            Text("\(Int(diffusion)) %").foregroundColor(.Gray)
+                        }
+                        Slider(value: $diffusion, in: 10...200, step: 1)
+                        HStack {
+                            Text("Luminosité")
+                            Spacer()
+                            Text("\(Int(light)) %").foregroundColor(.Gray)
+                        }
+                        Slider(value: $light, in: 10...200, step: 1)
+                        Divider()
+                        Picker("Export", selection: $pixels) {
+                            Text("HD · 1280 × 720").tag(1280)
+                            Text("Full HD · 1920 × 1080").tag(1920)
+                            Text("QHD · 2560 × 1440").tag(2560)
+                            Text("4K · 3840 × 2160").tag(3840)
+                        }
+                        .pickerStyle(.menu)
+                        if saved != "" {
+                            Text("Dernier export · \(saved)").font(.caption)
+                        }
+                    }
+                    .padding(18)
+                }
+                .frame(width: 314)
             }
         }
     }
-    .background(#02112B)
-    .onTapGesture { seed = (seed + 1) % 9 }
+    .fileExporter(isPresented: $saving, text: saving ? svg(artwork,papers[palette],pixels) : "", defaultFilename: "Abysses-\(seed).svg") { path in
+        saved = fileName(path)
+    }
 }
