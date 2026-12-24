@@ -117,6 +117,12 @@ func svg(scene, paper, pixels) {
     "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='\(pixels)' height='\(height)' viewBox='0 0 1280 720' color-interpolation='linearRGB'><rect width='1280' height='720' fill='\(paper)'/><g fill='none' stroke-linecap='round' stroke-linejoin='round'>\(body)</g></svg>"
 }
 
+// La scène ne contient que des tableaux de nombres. Le fond est un code hexadécimal fixe.
+func videoPage(scene, paper, pixels, seconds, fps, strength, seed) {
+    let payload = "[\(scene),\"\(paper)\",\(pixels),\(seconds),\(fps),\(strength),\(seed)]"
+    source("video.html").replacing("__ABYSSES__", with: payload)
+}
+
 view Abysses {
     @State var seed = 0
     @State var bend = 0.0
@@ -128,6 +134,10 @@ view Abysses {
     @State var palette = 0
     @State var pixels = 3840
     @State var saving = false
+    @State var movie = false
+    @State var seconds = 6
+    @State var fps = 30
+    @State var strength = 36.0
     @State var saved = ""
     @State var clean = false
 
@@ -143,7 +153,14 @@ view Abysses {
             Text("Abysses").font(.title)
             Spacer()
             Button(clean ? "Réglages" : "Agrandir") { clean = !clean }
-            Button("Exporter en SVG") { saving = true }
+            Button("SVG") {
+                movie = false
+                saving = true
+            }
+            Button("Vidéo") {
+                movie = true
+                saving = true
+            }
                 .buttonStyle(.prominent)
         }
         .padding(16)
@@ -254,6 +271,18 @@ view Abysses {
                             Text("4K · 3840 × 2160").tag(3840)
                         }
                         .pickerStyle(.menu)
+                        Divider()
+                        Text("Boucle vidéo").font(.headline)
+                        Stepper("Durée   \(seconds) s", value: $seconds, in: 2...30)
+                        Picker("Cadence", selection: $fps) {
+                            Text("24 i/s").tag(24)
+                            Text("30 i/s").tag(30)
+                            Text("60 i/s").tag(60)
+                        }
+                        .pickerStyle(.menu)
+                        Text("Mouvement   \(Int(strength))")
+                        Slider(value: $strength, in: 1...100, step: 1)
+                        Text("Vidéo crée une page HTML. Ouvre-la dans Chrome ou Edge pour générer le MP4.").font(.caption)
                         if saved != "" {
                             Text("Dernier export · \(saved)").font(.caption)
                         }
@@ -264,7 +293,7 @@ view Abysses {
             }
         }
     }
-    .fileExporter(isPresented: $saving, text: saving ? svg(artwork,papers[palette],pixels) : "", defaultFilename: "Abysses-\(seed).svg") { path in
+    .fileExporter(isPresented: $saving, text: saving ? (movie ? videoPage(artwork,papers[palette],pixels,seconds,fps,strength,seed) : svg(artwork,papers[palette],pixels)) : "", defaultFilename: movie ? "Abysses-\(seed)-video.html" : "Abysses-\(seed).svg") { path in
         saved = fileName(path)
     }
 }

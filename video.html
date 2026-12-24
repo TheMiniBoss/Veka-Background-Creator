@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abysses · Studio vidéo</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(94%,1100px);background:#070e1b;color:#e3efff;font:16px system-ui}
+header,footer{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:24px 0}
+h1{font-size:23px;margin:0 auto 0 0}span,output{color:#9cb7ce;font-size:14px}
+canvas,video{width:100%;aspect-ratio:16/9;border-radius:12px;background:#02112b}
+button,a{background:#52e7e5;color:#041529;font:600 15px system-ui;padding:12px 18px;border:0;border-radius:24px;cursor:pointer;text-decoration:none}
+button:disabled{opacity:.55;cursor:wait}progress{accent-color:#52e7e5;width:100%}footer output{flex:1}
+</style>
+<header><h1>Abysses</h1><span id="spec"></span></header>
+<canvas id="preview"></canvas><video id="result" muted loop playsinline controls hidden></video>
+<progress id="progress" value="0" hidden></progress>
+<footer><output id="status" aria-live="polite">Aperçu en boucle</output><button id="encode">Générer le MP4</button><a id="save" hidden>Télécharger le MP4</a></footer>
+<script id="data" type="application/json">__ABYSSES__</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const statusLine=byId('status'),button=byId('encode'),progressBar=byId('progress');
+const raw=byId('data').textContent;
+if(raw.startsWith('__')){
+  button.disabled=true;
+  statusLine.textContent='Dans Abysses, cliquez sur « Vidéo » et ouvrez le fichier HTML enregistré.';
+}else{
+  const [scene,paper,W,seconds,fps,strength,seed]=JSON.parse(raw);
+  const H=W*9/16, frames=seconds*fps;
+  byId('spec').textContent=W+' × '+H+'   ·   '+seconds+' s   ·   '+fps+' i/s   ·   H.264';
+  // La phase bouclée agit sur les sommets avant le tracé des halos.
+  function renderer(canvas,width){
+    canvas.width=width; canvas.height=width*9/16;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    ctx.setTransform(width/1280,0,0,width/1280,0,0);
+    ctx.lineJoin=ctx.lineCap='round';
+    const layers=scene.map(([points,passes])=>[
+      points.map(([x,y])=>[x,y,x*.005+y*.004,x*.009-y*.003]),
+      passes.map(([w,stops])=>{
+        const grad=ctx.createLinearGradient(0,0,1280,0);
+        stops.forEach(([r,g,b,a],i)=>grad.addColorStop(i/(stops.length-1),
+          'rgba('+[r*255,g*255,b*255,a].join(',')+')'));
+        return [w,grad];
+      })
+    ]);
+    return frame=>{
+      const phase=2*Math.PI*(frame%frames)/frames;
+      ctx.fillStyle=paper;ctx.fillRect(0,0,1280,720);
+      for(const [points,passes] of layers){
+        ctx.beginPath();
+        for(const [x,y,a,b] of points){
+          const dy=.72*(Math.sin(a+phase)-Math.sin(a))+.28*(Math.cos(b-2*phase)-Math.cos(b));
+          ctx.lineTo(x,y+strength*dy);
+        }
+        for(const [w,grad] of passes){
+          ctx.strokeStyle=grad;ctx.lineWidth=w;ctx.stroke();
+        }
+      }
+    };
+  }
+  const preview=byId('preview'),draw=renderer(preview,960);
+  let busy=false;
+  function play(t){
+    if(busy)return;
+    draw(Math.floor(t*fps/1000));
+    requestAnimationFrame(play);
+  }
+  requestAnimationFrame(play);
+  button.onclick=async()=>{
+    busy=true;button.disabled=true;progressBar.hidden=false;
+    progressBar.max=frames;progressBar.value=0;
+    let encoder;
+    try{
+      if(!window.VideoEncoder)throw Error('Ouvrez ce fichier dans Chrome ou Edge récent avec WebCodecs.');
+      const level=W<=1280?'2a':W<=1920?'32':'34';
+      const config={codec:'avc1.4200'+level,width:W,height:H,framerate:fps,
+        bitrate:Math.min(150000000,Math.round(W*H*fps*.65)),latencyMode:'realtime',avc:{format:'avc'}};
+      if(!(await VideoEncoder.isConfigSupported(config)).supported)
+        throw Error('H.264 indisponible à cette taille. Essayez le Full HD à 30 i/s.');
+      const chunks=[];let description,failure;
+      encoder=new VideoEncoder({error:e=>failure=e,output:(chunk,meta)=>{
+        if(meta.decoderConfig?.description)description=new Uint8Array(meta.decoderConfig.description);
+        const data=new Uint8Array(chunk.byteLength);chunk.copyTo(data);
+        chunks.push({data,key:chunk.type==='key',time:chunk.timestamp});
+      }});
+      encoder.configure(config);
+      const canvas=document.createElement('canvas'),render=renderer(canvas,W);
+      const stamp=i=>Math.round(i*1000000/fps);
+      // [0,N[ : l'image N est l'image zéro, jamais ajoutée une seconde fois.
+      for(let i=0;i<frames;i++){
+        if(failure)throw failure;
+        render(i);
+        const frame=new VideoFrame(canvas,{timestamp:stamp(i),duration:stamp(i+1)-stamp(i)});
+        try{encoder.encode(frame,{keyFrame:i%(2*fps)===0})}finally{frame.close()}
+        if(encoder.encodeQueueSize>4 || i%4===0){
+          progressBar.value=i+1;statusLine.textContent='Encodage · '+(i+1)+' / '+frames;
+          do{await new Promise(r=>setTimeout(r,5))}while(!failure&&encoder.encodeQueueSize>4);
+        }
+      }
+      await encoder.flush();
+      if(failure)throw failure;
+      if(!description||chunks.length!==frames||!chunks[0].key||chunks.some((c,i)=>c.time!==stamp(i)))
+        throw Error('Séquence incomplète. Essayez une résolution plus basse.');
+      const url=URL.createObjectURL(mp4(W,H,fps,chunks,description));
+      const link=byId('save'),video=byId('result');
+      link.href=url;link.download='Abysses-'+seed+'-'+seconds+'s.mp4';link.hidden=false;
+      preview.hidden=true;button.hidden=true;video.hidden=false;video.src=url;
+      video.play().catch(()=>{});
+      statusLine.textContent='Boucle prête · '+frames+' images';
+    }catch(e){
+      statusLine.textContent=e.message;busy=false;button.disabled=false;requestAnimationFrame(play);
+    }finally{
+      if(encoder&&encoder.state!=='closed')encoder.close();
+      progressBar.hidden=true;
+    }
+  };
+}
+
+// MP4 ISO BMFF, une piste AVC sans réordonnancement. Un tick par image.
+function mp4(w,h,fps,samples,avcc){
+  const u8=(...a)=>Uint8Array.of(...a),zero=n=>new Uint8Array(n);
+  const u16=n=>u8(n>>8,n),u32=n=>u8(n>>>24,n>>>16,n>>>8,n);
+  const str=s=>new TextEncoder().encode(s);
+  function box(type,...parts){
+    const data=new Uint8Array(8+parts.reduce((n,p)=>n+p.length,0));
+    data.set(u32(data.length));data.set(str(type),4);
+    let at=8;for(const part of parts){data.set(part,at);at+=part.length}
+    return data;
+  }
+  const full=(name,...args)=>box(name,zero(4),...args);
+  const ftyp=box('ftyp',str('isom'),u32(512),str('isomiso2avc1mp41'));
+  const matrix=[65536,0,0,0,65536,0,0,0,1073741824].map(u32);
+  const n=samples.length,duration=u32(n);
+  const mvhd=full('mvhd',zero(8),u32(fps),duration,u32(65536),u16(256),zero(10),...matrix,zero(24),u32(2));
+  const tkhd=box('tkhd',u32(7),zero(8),u32(1),zero(4),duration,zero(16),...matrix,u32(w*65536),u32(h*65536));
+  const mdhd=full('mdhd',zero(8),u32(fps),duration,u16(0x55c4),zero(2));
+  const hdlr=full('hdlr',zero(4),str('vide'),zero(13));
+  const vmhd=box('vmhd',u32(1),zero(8));
+  const dinf=box('dinf',full('dref',u32(1),box('url ',u32(1))));
+  const avc1=box('avc1',zero(6),u16(1),zero(16),u16(w),u16(h),u32(72<<16),u32(72<<16),
+    zero(4),u16(1),zero(32),u16(24),u16(65535),box('avcC',avcc));
+  const keys=samples.flatMap((s,i)=>s.key?[u32(i+1)]:[]);
+  const stbl=box('stbl',full('stsd',u32(1),avc1),full('stts',u32(1),duration,u32(1)),
+    full('stss',u32(keys.length),...keys),full('stsc',u32(1),u32(1),duration,u32(1)),
+    full('stsz',zero(4),duration,...samples.map(s=>u32(s.data.length))),
+    full('stco',u32(1),u32(ftyp.length+8)));
+  const moov=box('moov',mvhd,box('trak',tkhd,box('mdia',mdhd,hdlr,box('minf',vmhd,dinf,stbl))));
+  const size=8+samples.reduce((n,s)=>n+s.data.length,0);
+  return new Blob([ftyp,u32(size),str('mdat'),...samples.map(s=>s.data),moov],{type:'video/mp4'});
+}
+</script></html>
