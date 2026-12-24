@@ -4,7 +4,13 @@
 
 ![Quatre compositions dans les palettes Abysses, Orchidée, Lagon et Braise](variations.jpg)
 
-## Lancement
+## Windows x64
+
+**[Télécharger Abysses.exe (49 Mo)](https://github.com/TheMiniBoss/Veka-Background-Creator/raw/refs/heads/windows/Abysses.exe)** · [Empreinte SHA-256](https://github.com/TheMiniBoss/Veka-Background-Creator/blob/windows/SHA256SUMS)
+
+Le fichier contient le moteur Veka, l’éditeur et le module vidéo. Ouvre-le directement sous Windows 64 bits. Il n’est pas signé et son lancement sous Windows reste à tester. Si une bibliothèque Visual C++ manque, installe le [redistribuable Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+
+## Lancement depuis les sources
 
 Installe la commande `veka` depuis [Veka](https://github.com/TheMiniBoss/Veka/releases) sur Windows ou macOS. Ouvre un terminal dans le dossier contenant le fichier et lance l’éditeur.
 
