@@ -1,6 +1,6 @@
 # Veka Background Creator
 
-**Abysses** est un éditeur de fonds d’écran procéduraux au format 16:9. Garde [abysses.vk](abysses.vk) et [video.html](video.html) dans le même dossier. Elle calcule les courbes et leurs halos sans charger d’image.
+**Abysses** est un éditeur de fonds d’écran procéduraux au format 16:9. Il calcule les courbes et leurs halos sans charger d’image.
 
 ![Quatre compositions dans les palettes Abysses, Orchidée, Lagon et Braise](variations.jpg)
 
@@ -8,7 +8,7 @@
 
 **[Télécharger Abysses.exe (49 Mo)](https://github.com/TheMiniBoss/Veka-Background-Creator/raw/refs/heads/windows/Abysses.exe)** · [Empreinte SHA-256](https://github.com/TheMiniBoss/Veka-Background-Creator/blob/windows/SHA256SUMS)
 
-Le fichier contient le moteur Veka, l’éditeur et le module vidéo. Ouvre-le directement sous Windows 64 bits. Il n’est pas signé et son lancement sous Windows reste à tester. Si une bibliothèque Visual C++ manque, installe le [redistribuable Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+La version 1.1 intègre Veka et le rendu vidéo local. Elle utilise Windows Media Foundation pour produire le MP4, sans navigateur. Ouvre-le directement sous Windows 64 bits. Il n’est pas signé et son lancement sous Windows reste à tester. Si une bibliothèque Visual C++ manque, installe le [redistribuable Microsoft Visual C++ x64](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
 ## Lancement depuis les sources
 
@@ -28,14 +28,25 @@ veka run abysses.vk --size 1280x800
 
 ## Exporter une boucle MP4
 
-1. Dans le panneau de droite, choisis la résolution puis règle **Boucle vidéo**. Commence par 1280 × 720, 6 secondes, 30 i/s et un mouvement de 36. La durée va de 2 à 30 secondes et les cadences disponibles sont 24, 30 et 60 i/s.
-2. Clique sur **Vidéo** et enregistre la page HTML proposée. Elle contient les courbes et tous les réglages. Le fichier `video.html` du dépôt sert de modèle, garde-le intact.
-3. Ouvre la page enregistrée dans Chrome ou Edge récent. L’aperçu tourne en boucle. Clique sur **Générer le MP4** puis sur **Télécharger le MP4**. Le calcul se fait localement avec WebCodecs, sans serveur ni envoi de l’image.
+1. Ouvre **Abysses.exe**. Dans **Boucle vidéo**, règle la durée (2 à 30 secondes), la cadence (24, 30 ou 60 i/s) et le mouvement. Pour commencer, essaie 1920 × 1080, 6 secondes, 30 i/s et un mouvement de 36.
+2. Clique sur **MP4**, choisis le dossier et le nom du fichier puis confirme. L’éditeur transmet les courbes au moteur local qui calcule chaque image à la demande. L’encodage ne stocke pas la séquence complète en mémoire.
+3. Attends la confirmation ou ferme la fenêtre de progression pour annuler. L’application remplace le fichier de destination uniquement si la finalisation a réussi.
 4. Active la répétition dans ton lecteur ou ton application de fond d’écran. Le MP4 H.264 est silencieux. Le lecteur décide du redémarrage automatique.
 
 Le dessin est recalculé pour chaque image. Les deux oscillations font respectivement un et deux tours pendant la durée choisie. Pour 180 images, le fichier contient les positions 0 à 179. La position 180 est identique à la position 0, donc la lecture reprend sans doubler une image. La vitesse d’encodage ne change pas la durée de la vidéo.
 
-Le rendu du navigateur peut différer légèrement du Canvas de Veka, surtout sur les halos. Le 4K à 60 i/s demande beaucoup de mémoire et dépend du codec disponible. En cas d’erreur, réessaie en HD à 30 i/s.
+Les halos du moteur vidéo peuvent légèrement différer du Canvas. La disponibilité du H.264 en 4K à 60 i/s dépend du système. En cas d’erreur, essaie 1280 × 720 à 30 i/s. Sur Windows N, le Media Feature Pack peut être nécessaire.
+
+## Vidéo depuis les sources
+
+Dans la version lancée avec `veka run`, **Projet vidéo** enregistre un fichier `.job`. Sous Linux ou macOS avec un compilateur C et FFmpeg, voici un exemple pour un projet en 1920 × 1080 à 30 i/s. Adapte la taille, la cadence et le nom du projet aux paramètres choisis.
+
+```sh
+cc -O3 windows/render.c -lm -o render
+./render Abysses-0.job | ffmpeg -f rawvideo -pixel_format nv12 -video_size 1920x1080 -framerate 30 -i - -c:v libx264 -crf 15 -movflags +faststart Abysses.mp4
+```
+
+Pour reconstruire l’exécutable Windows avec Zig 0.13.0, lance `.\windows\build.ps1` dans PowerShell à la racine du dépôt. Le script télécharge la CLI Veka et vérifie son empreinte avant compilation. Le rendu C et le raccord ont été testés sous Linux. L’encodeur Media Foundation reste à valider sous Windows.
 
 ## Reproduire les exemples
 

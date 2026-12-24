@@ -117,10 +117,9 @@ func svg(scene, paper, pixels) {
     "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='\(pixels)' height='\(height)' viewBox='0 0 1280 720' color-interpolation='linearRGB'><rect width='1280' height='720' fill='\(paper)'/><g fill='none' stroke-linecap='round' stroke-linejoin='round'>\(body)</g></svg>"
 }
 
-// La scène ne contient que des tableaux de nombres. Le fond est un code hexadécimal fixe.
-func videoPage(scene, paper, pixels, seconds, fps, strength, seed) {
-    let payload = "[\(scene),\"\(paper)\",\(pixels),\(seconds),\(fps),\(strength),\(seed)]"
-    source("video.html").replacing("__ABYSSES__", with: payload)
+// Les coordonnées et les dégradés sont les mêmes que dans le Canvas.
+func videoJob(scene, pixels, seconds, fps, strength, palette) {
+    "ABYSSES1 \(Int(pixels)) \(Int(seconds)) \(Int(fps)) \(Int(strength)) \(Int(palette)) \(scene)"
 }
 
 view Abysses {
@@ -132,7 +131,7 @@ view Abysses {
     @State var diffusion = 100.0
     @State var light = 100.0
     @State var palette = 0
-    @State var pixels = 3840
+    @State var pixels = 1920
     @State var saving = false
     @State var movie = false
     @State var seconds = 6
@@ -141,6 +140,7 @@ view Abysses {
     @State var saved = ""
     @State var clean = false
 
+    let nativeVideo = fileExists("Abysses.native")
     let artwork = compose(seed,bend,frequency,tilt,count,diffusion,light,palette)
     let papers = ["#02112B","#180B2A","#031B1C","#200C17"]
     let ink = [#02112B,#180B2A,#031B1C,#200C17]
@@ -157,9 +157,22 @@ view Abysses {
                 movie = false
                 saving = true
             }
-            Button("Vidéo") {
-                movie = true
-                saving = true
+            Button(nativeVideo ? "MP4" : "Projet vidéo") {
+                if nativeVideo {
+                    if fileExists("movie.ready") {
+                        saved = "Un export est déjà en cours."
+                    } else {
+                        let data = videoJob(artwork,pixels,seconds,fps,strength,palette)
+                        let written = writeFile("movie.job",data)
+                        if written {
+                            let ready = writeFile("movie.ready","1")
+                            saved = ready ? "Export confié à Windows." : "Échec de la demande."
+                        }
+                    }
+                } else {
+                    movie = true
+                    saving = true
+                }
             }
                 .buttonStyle(.prominent)
         }
@@ -282,9 +295,9 @@ view Abysses {
                         .pickerStyle(.menu)
                         Text("Mouvement   \(Int(strength))")
                         Slider(value: $strength, in: 1...100, step: 1)
-                        Text("Vidéo crée une page HTML. Ouvre-la dans Chrome ou Edge pour générer le MP4.").font(.caption)
+                        Text(nativeVideo ? "MP4 ouvre la fenêtre d’enregistrement Windows." : "Enregistre le projet .job pour le moteur vidéo local.").font(.caption)
                         if saved != "" {
-                            Text("Dernier export · \(saved)").font(.caption)
+                            Text(saved).font(.caption)
                         }
                     }
                     .padding(18)
@@ -293,7 +306,7 @@ view Abysses {
             }
         }
     }
-    .fileExporter(isPresented: $saving, text: saving ? (movie ? videoPage(artwork,papers[palette],pixels,seconds,fps,strength,seed) : svg(artwork,papers[palette],pixels)) : "", defaultFilename: movie ? "Abysses-\(seed)-video.html" : "Abysses-\(seed).svg") { path in
+    .fileExporter(isPresented: $saving, text: saving ? (movie ? videoJob(artwork,pixels,seconds,fps,strength,palette) : svg(artwork,papers[palette],pixels)) : "", defaultFilename: movie ? "Abysses-\(seed).job" : "Abysses-\(seed).svg") { path in
         saved = fileName(path)
     }
 }
