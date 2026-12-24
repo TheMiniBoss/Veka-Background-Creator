@@ -36,7 +36,26 @@ end:
     return hr;
 }
 
-static HRESULT push(IMFSinkWriter *writer,DWORD stream,const Scene *s,int i){
+// Even tile boundaries keep the 2x2 chroma blocks independent. The calling
+// thread shares the work and waits before handing the single buffer to MF.
+typedef struct {
+    Frame frame;
+    volatile LONG next;
+    PTP_WORK work;
+    DWORD helpers;
+} Renderer;
+
+static VOID CALLBACK drawTiles(PTP_CALLBACK_INSTANCE instance, PVOID context, PTP_WORK work){
+    Renderer *r=(Renderer*)context;
+    int width=r->frame.s->w;
+    for(;;){
+        int x=InterlockedExchangeAdd(&r->next,64);
+        if(x>=width)break;
+        tile(&r->frame,x,x+64>width?width:x+64);
+    }
+}
+
+static HRESULT push(IMFSinkWriter *writer,DWORD stream,const Scene *s,int i,Renderer *r){
     IMFMediaBuffer *buffer=NULL;
     IMFSample *sample=NULL;
     BYTE *data;
@@ -46,7 +65,11 @@ static HRESULT push(IMFSinkWriter *writer,DWORD stream,const Scene *s,int i){
     LONGLONG start=10000000LL*i/s->fps,stop=10000000LL*(i+1)/s->fps;
     TRY(newBuffer(length,&buffer));
     TRY(IMFMediaBuffer_Lock(buffer,&data,NULL,NULL));
-    render(s,i,data);
+    prepare(&r->frame,s,i,data);
+    r->next=0;
+    for(DWORD j=0;j<r->helpers;j++)SubmitThreadpoolWork(r->work);
+    drawTiles(NULL,r,NULL);
+    if(r->work)WaitForThreadpoolWorkCallbacks(r->work,FALSE);
     TRY(IMFMediaBuffer_Unlock(buffer));
     TRY(IMFMediaBuffer_SetCurrentLength(buffer,length));
     TRY(newSample(&sample));
@@ -66,6 +89,13 @@ static HRESULT encode(LPCWSTR path,const Scene *s,HWND win,HWND bar){
     DWORD stream;
     HRESULT hr;
     int total=s->seconds*s->fps;
+    Renderer r={0};
+    SYSTEM_INFO sys;
+    GetSystemInfo(&sys);
+    r.work=CreateThreadpoolWork(drawTiles,&r,NULL);
+    if(r.work && sys.dwNumberOfProcessors>1){
+        r.helpers=sys.dwNumberOfProcessors>12?11:sys.dwNumberOfProcessors-1;
+    }
     TRY(newWriter(path,NULL,NULL,&writer));
     TRY(newType(&out));
     TRY(configure(out,s,TRUE));
@@ -75,6 +105,7 @@ static HRESULT encode(LPCWSTR path,const Scene *s,HWND win,HWND bar){
     TRY(IMFSinkWriter_SetInputMediaType(writer,stream,in,NULL));
     TRY(IMFSinkWriter_BeginWriting(writer));
     SendMessageW(bar,PBM_SETRANGE32,0,total);
+    ULONGLONG start=GetTickCount64();
     for(int i=0;i<total;i++){
         MSG msg;
         while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
@@ -83,12 +114,20 @@ static HRESULT encode(LPCWSTR path,const Scene *s,HWND win,HWND bar){
             DispatchMessageW(&msg);
         }
         if(!IsWindow(win)){ hr=E_ABORT;goto end; }
-        TRY(push(writer,stream,s,i));
+        TRY(push(writer,stream,s,i,&r));
+        if((i+1)%5==0 || i==0){
+            WCHAR title[128];
+            ULONGLONG elapsed=GetTickCount64()-start;
+            DWORD remaining=(DWORD)((elapsed*(total-i-1)/(i+1)+500)/1000);
+            StringCchPrintfW(title,128,L"Abysses · %d / %d · reste ≈ %lu min %02lu s",i+1,total,remaining/60,remaining%60);
+            SetWindowTextW(win,title);
+        }
         SendMessageW(bar,PBM_SETPOS,i+1,0);
     }
     SetWindowTextW(win,L"Abysses · Finalisation du MP4");
     TRY(IMFSinkWriter_Finalize(writer));
 end:
+    if(r.work)CloseThreadpoolWork(r.work);
     if(out)IMFMediaType_Release(out);
     if(in)IMFMediaType_Release(in);
     if(writer)IMFSinkWriter_Release(writer);

@@ -2,8 +2,8 @@
 101 RCDATA "scratch/veka.exe"
 102 RCDATA "abysses.vk"
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,2,0,0
+PRODUCTVERSION 1,2,0,0
 FILETYPE 1
 BEGIN
  BLOCK "StringFileInfo"
@@ -13,7 +13,7 @@ BEGIN
    VALUE "FileDescription", "Abysses - Veka Background Creator"
    VALUE "OriginalFilename", "Abysses.exe"
    VALUE "ProductName", "Abysses"
-   VALUE "FileVersion", "1.1.0"
+   VALUE "FileVersion", "1.2.0"
   END
  END
  BLOCK "VarFileInfo"

@@ -1,6 +1,6 @@
 // veka run abysses.vk --size 1280x800
 // Les deux sorties partagent les mêmes points, épaisseurs et dégradés.
-func compose(seed, bend, frequency, tilt, count, diffusion, light, palette) {
+func compose(seed, bend, frequency, tilt, count, diffusion, light, palette, low, high, thickness, mirror) {
     let phase = Float(seed)*2.39996
     // Altitudes tous les 80 points, dans le repère du papier peint.
     let ridge = [455,453,442,422,393,355,307,267,243,229,215,191,142,83,34,-3,-34]
@@ -49,7 +49,8 @@ func compose(seed, bend, frequency, tilt, count, diffusion, light, palette) {
             }
             // Interpolation de Catmull-Rom et déformation continue du champ.
             let points = (0...160).map { j in
-                let x = Float(j)*8.0
+                let screenX = Float(j)*8.0
+                let x = mirror ? 1280.0-screenX : screenX
                 let k = min(15,Int(x/80.0))
                 let t = x/80.0 - Float(k)
                 let a = ys[max(0,k-1)]
@@ -61,20 +62,24 @@ func compose(seed, bend, frequency, tilt, count, diffusion, light, palette) {
                 let wave = sin(phase+z*0.006+y*0.003) + 0.44*cos(2*phase-z*0.011+y*0.004)
                 let drift = seed == 0 ? 0.0 : 26*sin(phase + y*0.008 + x*0.002)
                 let height = y + drift + bend*wave + tilt*(x-640)/640.0
-                [x, height]
+                [screenX, height]
             }
             let start = strand == 0 ? 0 : 32
             let strokes = (start...32).map { n in
                 let u = (32.0-Float(n))/32.0
-                let width = strand > 0 ? 1.2 + 0.45*cos(f*3.4) : n == 32 ? 1.55 : 2.2 + 2*radius*u*u*u
+                let width = strand > 0 ? (1.2 + 0.45*cos(f*3.4))*thickness : n == 32 ? 1.55*thickness : 2.2*thickness + 2*radius*u*u*u
                 let halo = core == 0 ? 0.055*u : (0.009 + 0.096*(1-u))*1.04
                 let gain = strand > 0 ? 0.068 + 0.036*sin(f*1.72) : n == 32 ? core : halo
                 let white = strand > 0 ? 0.12 : n == 32 ? core*0.66 : 0.0
                 let stops = (0...8).map { m in
-                    let g = colors[m][1]/255.0
-                    let b = colors[m][2]/255.0
-                    let tint = palette == 1 ? [b,0.22*b+0.38*g,g] : palette == 2 ? [0.09*g,b,0.84*g] : palette == 3 ? [b,0.78*g,0.18*b] : [0.0,g,b]
-                    let weight = strand == 0 ? energy[m] : (m < 4 ? 0.42 : 0.88)
+                    let pos = mirror ? 8-m : m
+                    let g = colors[pos][1]/255.0
+                    let b = colors[pos][2]/255.0
+                    let pct = min(1.0,max(0.0,(g-0.32)*1.6))
+                    let intensity = max(g,b)/255.0
+                    let custom = [(low[0]+(high[0]-low[0])*pct)*intensity,(low[1]+(high[1]-low[1])*pct)*intensity,(low[2]+(high[2]-low[2])*pct)*intensity]
+                    let tint = palette == 4 ? custom : palette == 1 ? [b,0.22*b+0.38*g,g] : palette == 2 ? [0.09*g,b,0.84*g] : palette == 3 ? [b,0.78*g,0.18*b] : [0.0,g,b]
+                    let weight = strand == 0 ? energy[pos] : (pos < 4 ? 0.42 : 0.88)
                     let alpha = min(1.0,gain*weight*light/100.0)
                     [white+(1-white)*tint[0], white+(1-white)*tint[1], white+(1-white)*tint[2], alpha]
                 }
@@ -118,8 +123,25 @@ func svg(scene, paper, pixels) {
 }
 
 // Les coordonnées et les dégradés sont les mêmes que dans le Canvas.
-func videoJob(scene, pixels, seconds, fps, strength, palette) {
-    "ABYSSES1 \(Int(pixels)) \(Int(seconds)) \(Int(fps)) \(Int(strength)) \(Int(palette)) \(scene)"
+func videoJob(scene, pixels, seconds, fps, strength, background, backward) {
+    let direction = backward ? 1 : 0
+    "ABYSSES2 \(Int(pixels)) \(Int(seconds)) \(Int(fps)) \(Int(strength)) \(direction) \(Int(background[0])) \(Int(background[1])) \(Int(background[2])) \(scene)"
+}
+
+// Position de la boucle demandée pour l’aperçu et les captures SVG.
+func still(scene, position, strength, backward) {
+    let phase = (backward ? -1.0 : 1.0)*2*pi*position/100.0
+    scene.map { curve in
+        let path = curve[0].map { point in
+            let x = point[0]
+            let y = point[1]
+            let a = x*0.005+y*0.004
+            let b = x*0.009-y*0.003
+            let motion = 0.72*(sin(a+phase)-sin(a))+0.28*(cos(b-2*phase)-cos(b))
+            [x,y+strength*motion]
+        }
+        [path,curve[1]]
+    }
 }
 
 view Abysses {
@@ -130,6 +152,21 @@ view Abysses {
     @State var count = 28.0
     @State var diffusion = 100.0
     @State var light = 100.0
+    @State var mirror = false
+    @State var thickness = 100.0
+    @State var backward = false
+    @State var position = 0.0
+    @State var channel = 1
+    @State var colorSeed = 0
+    @AppStorage("abysses.bgR") var bgR = 2.0
+    @AppStorage("abysses.bgG") var bgG = 17.0
+    @AppStorage("abysses.bgB") var bgB = 43.0
+    @AppStorage("abysses.lowR") var lowR = 0.0
+    @AppStorage("abysses.lowG") var lowG = 86.0
+    @AppStorage("abysses.lowB") var lowB = 255.0
+    @AppStorage("abysses.highR") var highR = 0.0
+    @AppStorage("abysses.highG") var highG = 255.0
+    @AppStorage("abysses.highB") var highB = 225.0
     @State var palette = 0
     @State var pixels = 1920
     @State var saving = false
@@ -141,10 +178,14 @@ view Abysses {
     @State var clean = false
 
     let nativeVideo = fileExists("Abysses.native")
-    let artwork = compose(seed,bend,frequency,tilt,count,diffusion,light,palette)
-    let papers = ["#02112B","#180B2A","#031B1C","#200C17"]
-    let ink = [#02112B,#180B2A,#031B1C,#200C17]
-    let names = ["Abysses","Orchidée","Lagon","Braise"]
+    let low = [lowR,lowG,lowB]
+    let high = [highR,highG,highB]
+    let backgrounds = [[2,17,43],[24,11,42],[3,27,28],[32,12,23],[bgR,bgG,bgB]]
+    let paper = backgrounds[palette]
+    let paperCode = format("rgb(%d,%d,%d)",paper[0],paper[1],paper[2])
+    let artwork = compose(seed,bend,frequency,tilt,count,diffusion,light,palette,low,high,thickness/100.0,mirror)
+    let preview = position == 0 || position == 100 ? artwork : still(artwork,position,strength,backward)
+    let names = ["Abysses","Orchidée","Lagon","Braise","Personnalisée"]
     let title = names[palette]
     VStack(spacing: 0) {
         HStack(spacing: 14) {
@@ -162,7 +203,7 @@ view Abysses {
                     if fileExists("movie.ready") {
                         saved = "Un export est déjà en cours."
                     } else {
-                        let data = videoJob(artwork,pixels,seconds,fps,strength,palette)
+                        let data = videoJob(artwork,pixels,seconds,fps,strength,paper,backward)
                         let written = writeFile("movie.job",data)
                         if written {
                             let ready = writeFile("movie.ready","1")
@@ -186,7 +227,7 @@ view Abysses {
                     Canvas { ctx, size in
                         ctx.clip(x: 0, y: 0, width: size.width, height: size.height)
                         ctx.scale(x: size.width/1280.0, y: size.height/720.0)
-                        ForEach(artwork) { curve in
+                        ForEach(preview) { curve in
                             let path = Path.polyline(curve[0])
                             ForEach(curve[1]) { pass in
                                 let colors = pass[1].map { s in
@@ -197,7 +238,7 @@ view Abysses {
                         }
                     }
                     .frame(width: w, height: h)
-                    .background(ink[palette])
+                    .background(rgb(paper[0]/255.0,paper[1]/255.0,paper[2]/255.0))
                     .offset(x: (area.size.width-w)/2, y: (area.size.height-h)/2)
                 }
                 .padding(20)
@@ -224,6 +265,11 @@ view Abysses {
                                 diffusion = 100.0
                                 light = 100.0
                                 palette = 0
+                                thickness = 100.0
+                                mirror = false
+                                backward = false
+                                position = 0.0
+                                strength = 36.0
                             }
                         }
                         Stepper("Graine  \(seed)", value: $seed, in: 0...9999)
@@ -256,14 +302,123 @@ view Abysses {
                         }
                         Slider(value: $count, in: 0...64, step: 1)
                         Divider()
-                        Text("Lumière").font(.headline)
+                        Toggle("Miroir horizontal", isOn: $mirror)
+                        Text("Épaisseur   \(Int(thickness)) %")
+                        Slider(value: $thickness, in: 50...250, step: 5)
+                        Divider()
+                        Text("Couleurs").font(.headline)
                         Picker("Palette", selection: $palette) {
                             Text("Abysses").tag(0)
                             Text("Orchidée").tag(1)
                             Text("Lagon").tag(2)
                             Text("Braise").tag(3)
+                            Text("Personnalisée").tag(4)
                         }
                         .pickerStyle(.menu)
+                        if palette == 4 {
+                            HStack(spacing: 8) {
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(6)
+                                        .fill(rgb(bgR/255.0,bgG/255.0,bgB/255.0))
+                                        .frame(width: 76, height: 32)
+                                    Text("Fond").font(.caption)
+                                }
+                                .onTapGesture { channel = 0 }
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(6)
+                                        .fill(rgb(lowR/255.0,lowG/255.0,lowB/255.0))
+                                        .frame(width: 76, height: 32)
+                                    Text("Vagues").font(.caption)
+                                }
+                                .onTapGesture { channel = 1 }
+                                VStack(spacing: 5) {
+                                    RoundedRectangle(6)
+                                        .fill(rgb(highR/255.0,highG/255.0,highB/255.0))
+                                        .frame(width: 76, height: 32)
+                                    Text("Reflets").font(.caption)
+                                }
+                                .onTapGesture { channel = 2 }
+                            }
+                            if channel == 0 {
+                                Text("Fond · RVB").font(.headline)
+                                HStack {
+                                    Text("Rouge").frame(width: 52)
+                                    Slider(value: $bgR, in: 0...255, step: 1)
+                                    Text("\(Int(bgR))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Vert").frame(width: 52)
+                                    Slider(value: $bgG, in: 0...255, step: 1)
+                                    Text("\(Int(bgG))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Bleu").frame(width: 52)
+                                    Slider(value: $bgB, in: 0...255, step: 1)
+                                    Text("\(Int(bgB))").frame(width: 34)
+                                }
+                            }
+                            if channel == 1 {
+                                Text("Vagues · RVB").font(.headline)
+                                HStack {
+                                    Text("Rouge").frame(width: 52)
+                                    Slider(value: $lowR, in: 0...255, step: 1)
+                                    Text("\(Int(lowR))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Vert").frame(width: 52)
+                                    Slider(value: $lowG, in: 0...255, step: 1)
+                                    Text("\(Int(lowG))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Bleu").frame(width: 52)
+                                    Slider(value: $lowB, in: 0...255, step: 1)
+                                    Text("\(Int(lowB))").frame(width: 34)
+                                }
+                            }
+                            if channel == 2 {
+                                Text("Reflets · RVB").font(.headline)
+                                HStack {
+                                    Text("Rouge").frame(width: 52)
+                                    Slider(value: $highR, in: 0...255, step: 1)
+                                    Text("\(Int(highR))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Vert").frame(width: 52)
+                                    Slider(value: $highG, in: 0...255, step: 1)
+                                    Text("\(Int(highG))").frame(width: 34)
+                                }
+                                HStack {
+                                    Text("Bleu").frame(width: 52)
+                                    Slider(value: $highB, in: 0...255, step: 1)
+                                    Text("\(Int(highB))").frame(width: 34)
+                                }
+                            }
+                            HStack {
+                                Button("Inverser") {
+                                    let red = lowR
+                                    let green = lowG
+                                    let blue = lowB
+                                    lowR = highR
+                                    lowG = highG
+                                    lowB = highB
+                                    highR = red
+                                    highG = green
+                                    highB = blue
+                                }
+                                Button("Surprise") {
+                                    colorSeed += 1
+                                    bgR = round(random(colorSeed*10+0,0,45))
+                                    bgG = round(random(colorSeed*10+1,0,45))
+                                    bgB = round(random(colorSeed*10+2,0,45))
+                                    lowR = round(random(colorSeed*10+3,15,220))
+                                    lowG = round(random(colorSeed*10+4,15,220))
+                                    lowB = round(random(colorSeed*10+5,15,220))
+                                    highR = round(random(colorSeed*10+6,85,255))
+                                    highG = round(random(colorSeed*10+7,85,255))
+                                    highB = round(random(colorSeed*10+8,85,255))
+                                }
+                            }
+                        }
                         HStack {
                             Text("Diffusion")
                             Spacer()
@@ -286,6 +441,10 @@ view Abysses {
                         .pickerStyle(.menu)
                         Divider()
                         Text("Boucle vidéo").font(.headline)
+                        Toggle("Sens inverse", isOn: $backward)
+                        Text("Aperçu de la boucle   \(Int(position)) %")
+                        Slider(value: $position, in: 0...100, step: 1)
+                        Text("Le SVG capture cette position. Le MP4 contient le cycle complet.").font(.caption)
                         Stepper("Durée   \(seconds) s", value: $seconds, in: 2...30)
                         Picker("Cadence", selection: $fps) {
                             Text("24 i/s").tag(24)
@@ -306,7 +465,7 @@ view Abysses {
             }
         }
     }
-    .fileExporter(isPresented: $saving, text: saving ? (movie ? videoJob(artwork,pixels,seconds,fps,strength,palette) : svg(artwork,papers[palette],pixels)) : "", defaultFilename: movie ? "Abysses-\(seed).job" : "Abysses-\(seed).svg") { path in
+    .fileExporter(isPresented: $saving, text: saving ? (movie ? videoJob(artwork,pixels,seconds,fps,strength,paper,backward) : svg(preview,paperCode,pixels)) : "", defaultFilename: movie ? "Abysses-\(seed).job" : "Abysses-\(seed).svg") { path in
         saved = fileName(path)
     }
 }
